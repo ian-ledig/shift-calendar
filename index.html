@@ -5,29 +5,51 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>勤務表 → カレンダー</title>
 <style>
-  body { margin: 0; font-family: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif; background: #111; color: #333; }
+  :root { --navy: #13448f; --sky: #00a0e9; --bg: #eef3f9; --line: #cfd9e8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif; background: var(--bg); color: #1d2b44; }
+  header { background: var(--navy); border-bottom: 4px solid var(--sky); color: #fff; }
+  header div { display: flex; align-items: center; gap: 10px; max-width: 900px; margin: 0 auto; padding: 16px; font-size: 19px; font-weight: bold; letter-spacing: .05em; }
+  header svg { width: 26px; height: 26px; fill: currentColor; transform: rotate(45deg); }
   main { max-width: 900px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { color: #fff; font-size: 24px; margin: 0 0 16px; }
-  label.name { display: block; color: #fff; font-weight: bold; margin: 0 0 16px; }
-  label.name input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px 12px; font-size: 18px; border: 0; border-radius: 8px; }
-  label.drop { display: block; background: #fffaf0; border: 3px dashed #111; border-radius: 16px; padding: 40px 16px; text-align: center; font-size: 18px; cursor: pointer; }
-  label.drop.over { background: #e8e8e8; }
-  label.drop input { display: block; margin: 16px auto 0; }
-  #msg { color: #fff; font-weight: bold; min-height: 1.5em; margin: 12px 0; }
-  #out img { width: 100%; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
-  #out a { display: inline-block; margin: 16px 0; background: #fff; color: #111; font-weight: bold; padding: 12px 24px; border-radius: 999px; text-decoration: none; }
+  .card { max-width: 560px; margin: 0 auto; background: #fff; border-radius: 16px; box-shadow: 0 10px 30px rgba(19, 68, 143, .15); overflow: hidden; }
+  .card h1 { margin: 0; padding: 14px 20px; background: var(--sky); color: #fff; font-size: 15px; letter-spacing: .08em; }
+  .field { display: block; padding: 18px 20px; color: var(--navy); font-size: 12px; font-weight: bold; letter-spacing: .06em; }
+  .field input { display: block; width: 100%; margin-top: 8px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 10px; font-size: 18px; color: #1d2b44; outline: none; }
+  .field input:focus { border-color: var(--sky); box-shadow: 0 0 0 3px rgba(0, 160, 233, .2); }
+  .perf { position: relative; margin: 0 20px; border-top: 2px dashed var(--line); }
+  .perf::before, .perf::after { content: ""; position: absolute; top: -11px; width: 20px; height: 20px; border-radius: 50%; background: var(--bg); }
+  .perf::before { left: -31px; }
+  .perf::after { right: -31px; }
+  .drop { display: block; margin: 18px 20px 20px; padding: 26px 16px; border: 2px dashed var(--sky); border-radius: 12px; background: #f3faff; color: var(--navy); font-size: 15px; text-align: center; cursor: pointer; }
+  .drop.over { background: #dff2fc; }
+  .drop small { display: block; margin-bottom: 8px; font-size: 12px; font-weight: bold; letter-spacing: .06em; }
+  .drop input { display: block; max-width: 100%; margin: 14px auto 0; font-size: 14px; }
+  .drop input::file-selector-button { margin-right: 10px; padding: 10px 18px; border: 0; border-radius: 999px; background: var(--navy); color: #fff; font-weight: bold; cursor: pointer; }
+  #msg { max-width: 560px; min-height: 1.5em; margin: 16px auto; color: var(--navy); font-weight: bold; text-align: center; }
+  #out { text-align: center; }
+  #out a { display: inline-block; margin: 0 0 16px; padding: 12px 28px; border-radius: 999px; background: var(--navy); color: #fff; font-weight: bold; text-decoration: none; }
+  #out img { display: block; width: 100%; border-radius: 12px; box-shadow: 0 10px 30px rgba(19, 68, 143, .15); }
 </style>
 </head>
 <body>
+<header><div>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+  勤務表カレンダー
+</div></header>
 <main>
-  <h1>勤務表 PDF → カレンダー画像</h1>
-  <label class="name">勤務表に載っている名前（この端末に保存されます）
-    <input id="name" placeholder="例: 山田　花子" autocomplete="name">
-  </label>
-  <label class="drop" id="drop">
-    勤務表の PDF をここにドロップ、またはタップして選択
-    <input type="file" id="file" accept="application/pdf,.pdf">
-  </label>
+  <section class="card">
+    <h1>勤務表 PDF → カレンダー画像</h1>
+    <label class="field">名前 / NAME（この端末に保存されます）
+      <input id="name" placeholder="例: 山田　花子" autocomplete="name">
+    </label>
+    <div class="perf"></div>
+    <label class="drop" id="drop">
+      <small>勤務表 PDF / SCHEDULE</small>
+      ここにドロップ、またはタップして選択
+      <input type="file" id="file" accept="application/pdf,.pdf">
+    </label>
+  </section>
   <div id="msg"></div>
   <div id="out"></div>
 </main>
@@ -44,10 +66,12 @@ const hm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 function decode(cell) {
   const m = cell.match(/^(\d\d)([A-Z])([0-9TU][A-Z])/);
   if (!m || !(m[2] in MINUTE)) return null;
-  const start = +m[1] * 60 + MINUTE[m[2]];
-  return { start: hm(start), end: m[3] in LENGTH ? hm(start + LENGTH[m[3]]) : null };
+  const early = cell.includes('非') ? 10 : 0; // 非: 10 min earlier start and later end (09A9A非 = 9:00–18:00)
+  const start = +m[1] * 60 + MINUTE[m[2]] - early;
+  return { start: hm(start), end: m[3] in LENGTH ? hm(start + LENGTH[m[3]] + 2 * early) : null };
 }
 console.assert(JSON.stringify(decode('09A9A')) === '{"start":"9:10","end":"17:50"}', 'decode 09A9A');
+console.assert(JSON.stringify(decode('09A9A非')) === '{"start":"9:00","end":"18:00"}', 'decode 09A9A非');
 console.assert(decode('08G9A-171').start === '8:40', 'decode 08G9A-171');
 console.assert(decode('公休') === null, 'decode 公休');
 console.assert(decode('09K9A-202').start === '10:00' && decode('08G8A-160').end === '16:20', 'decode K / 8A');
