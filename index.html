@@ -113,43 +113,49 @@ async function readSchedule(data, name) {
   throw new Error(`「${name}」が PDF の中に見つかりませんでした。`);
 }
 
-function draw({ year, month, days }, name) {
+// holidays: { 'YYYY-MM-DD': name } for Japanese national holidays.
+function draw({ year, month, days }, name, holidays) {
   const W = 1600, H = 1130, P = 50, FONT = '"Hiragino Sans","Yu Gothic","Noto Sans JP",sans-serif';
+  const NAVY = '#13448f', SKY = '#00a0e9', RED = '#d93025', BLUE = '#0a7cc4';
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
   const text = (s, x, y, size, color, weight = 'normal', align = 'left') => {
     g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.fillText(s, x, y);
   };
-  g.fillStyle = '#fffaf0'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.fillStyle = NAVY; g.fillRect(0, 0, W, 150);
+  g.fillStyle = SKY; g.fillRect(0, 150, W, 8);
 
-  text(`${year}年 ${month}月`, P, 110, 72, '#111', 'bold');
-  g.strokeStyle = '#333'; g.lineWidth = 2;
-  g.beginPath(); g.roundRect(W - P - 420, 45, 420, 90, 18); g.stroke();
-  text(name, W - P - 210, 105, 36, '#333', 'bold', 'center');
+  text(`${year}年 ${month}月`, P, 102, 72, '#fff', 'bold');
+  g.strokeStyle = '#fff'; g.lineWidth = 2;
+  g.beginPath(); g.roundRect(W - P - 420, 32, 420, 86, 18); g.stroke();
+  text(name, W - P - 210, 89, 36, '#fff', 'bold', 'center');
 
-  const RED = '#d93025', BLUE = '#1a5fd0', top = 210, colW = (W - 2 * P) / 7;
+  const top = 230, colW = (W - 2 * P) / 7;
   ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'].forEach((d, i) =>
-    text(d, P + colW * (i + 0.5), top - 18, 24, i === 0 ? RED : i === 6 ? BLUE : '#333', 'bold', 'center'));
+    text(d, P + colW * (i + 0.5), top - 18, 24, i === 0 ? RED : i === 6 ? BLUE : NAVY, 'bold', 'center'));
 
   const first = new Date(year, month - 1, 1).getDay(), last = new Date(year, month, 0).getDate();
   const weeks = Math.ceil((first + last) / 7), rowH = (H - P - top) / weeks;
-  g.lineWidth = 1.5;
+  g.strokeStyle = '#c3cfe0'; g.lineWidth = 1.5;
   for (let n = 0; n < weeks * 7; n++) {
     const x = P + (n % 7) * colW, y = top + Math.floor(n / 7) * rowH, day = n - first + 1, cx = x + colW / 2;
-    g.fillStyle = day >= 1 && day <= last ? '#fff' : '#f4efe6'; g.fillRect(x, y, colW, rowH);
+    g.fillStyle = day >= 1 && day <= last ? '#fff' : '#eef3f9'; g.fillRect(x, y, colW, rowH);
     g.strokeRect(x, y, colW, rowH);
     if (day < 1 || day > last) continue;
     const dow = n % 7, cell = days[day] || '';
-    text(String(day), x + 12, y + 34, 28, dow === 0 ? RED : dow === 6 ? BLUE : '#333', 'bold');
+    const holiday = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` in holidays;
+    text(String(day), x + 12, y + 34, 28, dow === 0 || holiday ? RED : dow === 6 ? BLUE : NAVY, 'bold');
     const s = decode(cell);
     if (s) {
-      text(s.start, cx, y + rowH * 0.47, 44, '#222', 'bold', 'center');
-      if (s.end) text(`〜 ${s.end}`, cx, y + rowH * 0.47 + 48, 40, '#333', 'bold', 'center');
+      text(s.start, cx, y + rowH * 0.47, 44, NAVY, 'bold', 'center');
+      if (s.end) text(`〜 ${s.end}`, cx, y + rowH * 0.47 + 48, 40, NAVY, 'bold', 'center');
     } else if (cell) {
-      text(cell, cx, y + rowH * 0.6, cell.length > 4 ? 24 : 34, cell === '公休' ? '#aaa' : '#2e8b57', 'bold', 'center');
+      text(cell, cx, y + rowH * 0.6, cell.length > 4 ? 24 : 34, cell === '公休' ? '#9aa6b8' : BLUE, 'bold', 'center');
     }
   }
+  g.strokeStyle = NAVY; g.lineWidth = 3; g.strokeRect(P, top, W - 2 * P, weeks * rowH);
   return c;
 }
 
@@ -166,10 +172,13 @@ async function handle(file) {
   try {
     const sched = await readSchedule(new Uint8Array(await file.arrayBuffer()), name);
     if (!sched.year) throw new Error('PDF から年月（例: 2026年12月）が読み取れませんでした。');
-    const url = draw(sched, name).toDataURL('image/png');
+    // Public list of Japanese national holidays (holidays-jp.github.io); without it the calendar still renders.
+    const holidays = await fetch(`https://holidays-jp.github.io/api/v1/${sched.year}/date.json`).then(r => r.json()).catch(() => null);
+    const url = draw(sched, name, holidays || {}).toDataURL('image/png');
     const png = `shift-${sched.year}-${String(sched.month).padStart(2, '0')}.png`;
     out.innerHTML = `<a download="${png}" href="${url}">PNG をダウンロード</a><img alt="${sched.year}年${sched.month}月 カレンダー" src="${url}">`;
-    msg.textContent = `${sched.year}年${sched.month}月：${Object.keys(sched.days).length} 日分を読み取りました（画像を長押しでも保存できます）`;
+    msg.textContent = `${sched.year}年${sched.month}月：${Object.keys(sched.days).length} 日分を読み取りました（画像を長押しでも保存できます）`
+      + (holidays ? '' : '　※祝日データを取得できなかったため、祝日は赤くなっていません');
   } catch (e) {
     msg.textContent = 'エラー: ' + e.message;
   }
