@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>勤務表 → カレンダー</title>
+<style>
+  body { margin: 0; font-family: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif; background: #f3a175; color: #333; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { color: #fff; font-size: 24px; margin: 0 0 16px; }
+  label.name { display: block; color: #fff; font-weight: bold; margin: 0 0 16px; }
+  label.name input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px 12px; font-size: 18px; border: 0; border-radius: 8px; }
+  label.drop { display: block; background: #fffaf0; border: 3px dashed #ef8a5a; border-radius: 16px; padding: 40px 16px; text-align: center; font-size: 18px; cursor: pointer; }
+  label.drop.over { background: #fff1e0; }
+  label.drop input { display: block; margin: 16px auto 0; }
+  #msg { color: #fff; font-weight: bold; min-height: 1.5em; margin: 12px 0; }
+  #out img { width: 100%; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+  #out a { display: inline-block; margin: 16px 0; background: #fff; color: #ef8a5a; font-weight: bold; padding: 12px 24px; border-radius: 999px; text-decoration: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>勤務表 PDF → カレンダー画像</h1>
+  <label class="name">勤務表に載っている名前（この端末に保存されます）
+    <input id="name" placeholder="例: 山田　花子" autocomplete="name">
+  </label>
+  <label class="drop" id="drop">
+    勤務表の PDF をここにドロップ、またはタップして選択
+    <input type="file" id="file" accept="application/pdf,.pdf">
+  </label>
+  <div id="msg"></div>
+  <div id="out"></div>
+</main>
+<script type="module">
+import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+
+// Shift code "08G9A": start hour 08 + minute letter G, then the shift-length part "9A".
+const MINUTE = { A: 10, C: 20, E: 30, G: 40, I: 50, K: 0 }; // shortcut: K=:00 is a guess, fix here if wrong
+const LENGTH = { '9A': 8 * 60 + 40 }; // only "9A" is known (09A9A = 9:10–17:50); add others here
+
+const hm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+function decode(cell) {
+  const m = cell.match(/^(\d\d)([A-Z])([0-9TU][A-Z])-?(.*)$/);
+  if (!m || !(m[2] in MINUTE)) return null;
+  const start = +m[1] * 60 + MINUTE[m[2]];
+  return { start: hm(start), end: m[3] in LENGTH ? hm(start + LENGTH[m[3]]) : null, code: `${m[1]}${m[2]}${m[3]} ${m[4]}`.trim() };
+}
+console.assert(JSON.stringify(decode('09A9A')) === '{"start":"9:10","end":"17:50","code":"09A9A"}', 'decode 09A9A');
+console.assert(decode('08G9A-171').start === '8:40' && decode('08G9A-171').code === '08G9A 171', 'decode 08G9A-171');
+console.assert(decode('公休') === null, 'decode 公休');
+
+// Finds the person's row in the table and returns { year, month, days: { 1: '08G9A-171', ... } }.
+async function readSchedule(data, name) {
+  const doc = await pdfjs.getDocument({ data }).promise;
+  let year, month;
+  for (let p = 1; p <= doc.numPages; p++) {
+    const items = (await (await doc.getPage(p)).getTextContent()).items
+      .filter(i => i.str.trim())
+      .map(i => ({ s: i.str.trim(), x: i.transform[4] + i.width / 2, y: i.transform[5] }));
+    const ym = items.map(i => i.s.match(/(\d{4})年\s*(\d{1,2})月/)).find(Boolean);
+    if (ym) [year, month] = [+ym[1], +ym[2]];
+
+    // Day-number header row: the row that holds both "1" and "28" (every month has a 28th).
+    const one = items.find(i => i.s === '1' && items.some(j => j.s === '28' && Math.abs(j.y - i.y) < 1));
+    if (!one) continue;
+    const cols = items.filter(i => Math.abs(i.y - one.y) < 1 && /^\d{1,2}$/.test(i.s)).map(i => ({ day: +i.s, x: i.x }));
+
+    // The name can be one text item or split ("山田" + "花子"); join items left of day 1 by row
+    // (the row also holds the employee number, hence includes()).
+    const day1x = cols.find(c => c.day === 1).x;
+    const rows = {};
+    for (const i of items.filter(i => i.x < day1x - 8)) (rows[i.y.toFixed(1)] ??= []).push(i);
+    const hit = Object.entries(rows).find(([, r]) => r.sort((a, b) => a.x - b.x).map(i => i.s).join('').replace(/\s/g, '').includes(name.replace(/\s/g, '')));
+    if (!hit) continue;
+    const y = +hit[0];
+
+    // Cells are 1 or 2 text lines centred on the name's y; rows are ~10pt apart.
+    const days = {};
+    for (const i of items.filter(i => Math.abs(i.y - y) < 4 && i.x > day1x - 12)) {
+      const col = cols.reduce((a, b) => Math.abs(b.x - i.x) < Math.abs(a.x - i.x) ? b : a);
+      (days[col.day] ??= []).push(i);
+    }
+    for (const d in days) days[d] = days[d].sort((a, b) => b.y - a.y).map(i => i.s).join('');
+    return { year, month, days };
+  }
+  throw new Error(`「${name}」が PDF の中に見つかりませんでした。`);
+}
+
+function draw({ year, month, days }, name) {
+  const W = 1600, H = 1130, P = 50, FONT = '"Hiragino Sans","Yu Gothic","Noto Sans JP",sans-serif';
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const text = (s, x, y, size, color, weight = 'normal', align = 'left') => {
+    g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.fillText(s, x, y);
+  };
+  g.fillStyle = '#fffaf0'; g.fillRect(0, 0, W, H);
+
+  text(`${year}年 ${month}月`, P, 110, 72, '#ef8a5a', 'bold');
+  text('SHIFT CALENDAR', P + g.measureText(`${year}年 ${month}月`).width + 30, 110, 40, '#ef8a5a', 'bold');
+  g.strokeStyle = '#333'; g.lineWidth = 2;
+  g.beginPath(); g.roundRect(W - P - 420, 45, 420, 90, 18); g.stroke();
+  text(name, W - P - 210, 105, 36, '#333', 'bold', 'center');
+
+  const RED = '#d93025', BLUE = '#1a5fd0', top = 210, colW = (W - 2 * P) / 7;
+  ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'].forEach((d, i) =>
+    text(d, P + colW * (i + 0.5), top - 18, 24, i === 0 ? RED : i === 6 ? BLUE : '#333', 'bold', 'center'));
+
+  const first = new Date(year, month - 1, 1).getDay(), last = new Date(year, month, 0).getDate();
+  const weeks = Math.ceil((first + last) / 7), rowH = (H - P - top) / weeks;
+  g.lineWidth = 1.5;
+  for (let n = 0; n < weeks * 7; n++) {
+    const x = P + (n % 7) * colW, y = top + Math.floor(n / 7) * rowH, day = n - first + 1, cx = x + colW / 2;
+    g.fillStyle = day >= 1 && day <= last ? '#fff' : '#f4efe6'; g.fillRect(x, y, colW, rowH);
+    g.strokeRect(x, y, colW, rowH);
+    if (day < 1 || day > last) continue;
+    const dow = n % 7, cell = days[day] || '';
+    text(String(day), x + 12, y + 34, 28, dow === 0 ? RED : dow === 6 ? BLUE : '#333', 'bold');
+    const s = decode(cell);
+    if (s) {
+      text(s.start, cx, y + rowH * 0.5, 44, '#222', 'bold', 'center');
+      if (s.end) text(`〜 ${s.end}`, cx, y + rowH * 0.5 + 38, 28, '#444', 'normal', 'center');
+      text(s.code, cx, y + rowH - 12, 20, '#888', 'normal', 'center');
+    } else if (cell) {
+      text(cell, cx, y + rowH * 0.6, cell.length > 4 ? 24 : 34, cell === '公休' ? '#aaa' : '#2e8b57', 'bold', 'center');
+    }
+  }
+  return c;
+}
+
+const msg = document.getElementById('msg'), out = document.getElementById('out'), drop = document.getElementById('drop');
+const nameInput = document.getElementById('name');
+nameInput.value = localStorage.getItem('name') || '';
+nameInput.addEventListener('input', () => localStorage.setItem('name', nameInput.value.trim()));
+async function handle(file) {
+  if (!file) return;
+  const name = nameInput.value.trim();
+  out.innerHTML = '';
+  if (!name) { msg.textContent = '先に名前を入力してください。'; nameInput.focus(); return; }
+  msg.textContent = '読み込み中…';
+  try {
+    const sched = await readSchedule(new Uint8Array(await file.arrayBuffer()), name);
+    if (!sched.year) throw new Error('PDF から年月（例: 2026年12月）が読み取れませんでした。');
+    const url = draw(sched, name).toDataURL('image/png');
+    const png = `shift-${sched.year}-${String(sched.month).padStart(2, '0')}.png`;
+    out.innerHTML = `<a download="${png}" href="${url}">PNG をダウンロード</a><img alt="${sched.year}年${sched.month}月 カレンダー" src="${url}">`;
+    msg.textContent = `${sched.year}年${sched.month}月：${Object.keys(sched.days).length} 日分を読み取りました（画像を長押しでも保存できます）`;
+  } catch (e) {
+    msg.textContent = 'エラー: ' + e.message;
+  }
+}
+document.getElementById('file').addEventListener('change', e => handle(e.target.files[0]));
+addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+addEventListener('dragleave', () => drop.classList.remove('over'));
+addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); handle(e.dataTransfer.files[0]); });
+</script>
+</body>
+</html>
