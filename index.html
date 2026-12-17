@@ -36,8 +36,9 @@ import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pd
 pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 
 // Shift code "08G9A": start hour 08 + minute letter G, then the shift-length part "9A".
-const MINUTE = { A: 10, C: 20, E: 30, G: 40, I: 50, K: 0 }; // shortcut: K=:00 is a guess, fix here if wrong
-const LENGTH = { '9A': 8 * 60 + 40 }; // only "9A" is known (09A9A = 9:10–17:50); add others here
+const MINUTE = { A: 10, C: 20, E: 30, G: 40, I: 50, K: 60 }; // K = next full hour (09K = 10:00)
+// Known lengths: 09A9A = 9:10–17:50, 08G8A = 8:40–16:20. Add others here.
+const LENGTH = { '9A': 8 * 60 + 40, '8A': 7 * 60 + 40 };
 
 const hm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 function decode(cell) {
@@ -49,6 +50,7 @@ function decode(cell) {
 console.assert(JSON.stringify(decode('09A9A')) === '{"start":"9:10","end":"17:50","code":"09A9A"}', 'decode 09A9A');
 console.assert(decode('08G9A-171').start === '8:40' && decode('08G9A-171').code === '08G9A 171', 'decode 08G9A-171');
 console.assert(decode('公休') === null, 'decode 公休');
+console.assert(decode('09K9A-202').start === '10:00' && decode('08G8A-160').end === '16:20', 'decode K / 8A');
 
 // Finds the person's row in the table and returns { year, month, days: { 1: '08G9A-171', ... } }.
 async function readSchedule(data, name) {
