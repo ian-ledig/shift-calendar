@@ -59,22 +59,25 @@ pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4
 
 // Shift code "08G9A": start hour 08 + minute letter G, then the shift-length part "9A".
 const MINUTE = { A: 10, C: 20, E: 30, G: 40, I: 50, K: 60 }; // K = next full hour (09K = 10:00)
-// Known lengths: 09A9A = 9:10–17:50, 08G8A = 8:40–16:20. Add others here.
-const LENGTH = { '9A': 8 * 60 + 40, '8A': 7 * 60 + 40 };
+// Length = hours (T = 10, U = 11) plus a letter offset in minutes: 9A = 8h40, 8A = 7h40, 8G = 8h10.
+const HOURS = { T: 10, U: 11 }, OFFSET = { A: -20, G: 10 };
 
 const hm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 function decode(cell) {
-  const m = cell.match(/^(\d\d)([A-Z])([0-9TU][A-Z])/);
+  const m = cell.match(/^(\d\d)([A-Z])([0-9TU])([A-Z])/);
   if (!m || !(m[2] in MINUTE)) return null;
   const early = cell.includes('非') ? 10 : 0; // 非: 10 min earlier start and later end (09A9A非 = 9:00–18:00)
   const start = +m[1] * 60 + MINUTE[m[2]] - early;
-  return { start: hm(start), end: m[3] in LENGTH ? hm(start + LENGTH[m[3]] + 2 * early) : null };
+  const length = (HOURS[m[3]] ?? +m[3]) * 60 + OFFSET[m[4]]; // NaN for a letter we don't know
+  return { start: hm(start), end: length ? hm(start + length + 2 * early) : null };
 }
 console.assert(JSON.stringify(decode('09A9A')) === '{"start":"9:10","end":"17:50"}', 'decode 09A9A');
 console.assert(JSON.stringify(decode('09A9A非')) === '{"start":"9:00","end":"18:00"}', 'decode 09A9A非');
 console.assert(decode('08G9A-171').start === '8:40', 'decode 08G9A-171');
 console.assert(decode('公休') === null, 'decode 公休');
 console.assert(decode('09K9A-202').start === '10:00' && decode('08G8A-160').end === '16:20', 'decode K / 8A');
+console.assert(decode('12I8G-195').end === '21:00' && decode('12EUA-DM').end === '23:10', 'decode 8G / UA');
+console.assert(decode('09A9X').end === null, 'unknown length letter has no end');
 
 // Finds the person's row in the table and returns { year, month, days: { 1: '08G9A-171', ... } }.
 async function readSchedule(data, name) {
@@ -177,8 +180,11 @@ async function handle(file) {
     const url = draw(sched, name, holidays || {}).toDataURL('image/png');
     const png = `shift-${sched.year}-${String(sched.month).padStart(2, '0')}.png`;
     out.innerHTML = `<a download="${png}" href="${url}">PNG をダウンロード</a><img alt="${sched.year}年${sched.month}月 カレンダー" src="${url}">`;
+    // Never drop a time silently: list shifts whose code we could not fully read.
+    const unread = Object.entries(sched.days).filter(([, c]) => /^\d/.test(c) && !decode(c)?.end).map(([d, c]) => `${sched.month}/${d}（${c}）`);
     msg.textContent = `${sched.year}年${sched.month}月：${Object.keys(sched.days).length} 日分を読み取りました（画像を長押しでも保存できます）`
-      + (holidays ? '' : '　※祝日データを取得できなかったため、祝日は赤くなっていません');
+      + (holidays ? '' : '　※祝日データを取得できなかったため、祝日は赤くなっていません')
+      + (unread.length ? `　※時刻を読み取れない勤務があります。勤務表で確認してください: ${unread.join('、')}` : '');
   } catch (e) {
     msg.textContent = 'エラー: ' + e.message;
   }
